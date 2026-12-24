@@ -249,26 +249,25 @@ test('attachTab honors opts.signal and detaches late attach responses', async t 
 	const browser = createMockBrowser({ timeout: 500 })
 	let setAutoAttachCalled = false
 	let detached = false
+	const errors = []
+	browser.addEventListener('error', evt => errors.push(evt.message))
 	const controller = new AbortController()
-	browser.deserialize = null
-	browser.serialize = null
-	browser.send = message => {
-		if (message.method === 'Target.attachToTarget') {
-			setTimeout(() => {
-				browser.receive({ id: message.id, result: { sessionId: 'late-tab-session' } })
-				controller.abort(new Error('Cancelled'))
-			}, 10)
-		} else if (message.method === 'Target.setAutoAttach') {
-			setAutoAttachCalled = true
-		} else if (message.method === 'Target.detachFromTarget' && message.params.sessionId === 'late-tab-session') {
-			detached = true
-			browser.receive({ id: message.id, result: {} })
-		}
-	}
-	await t.assert.rejects(browser.attachTab('tab-abort', { signal: controller.signal }), { message: 'Cancelled' })
-	await new Promise(r => setTimeout(r, 20))
+	browser.onMethod('Target.attachToTarget', () => new Promise(r => setTimeout(() => r({ sessionId: 'late-tab-session' }), 30)))
+	browser.onMethod('Target.setAutoAttach', () => {
+		setAutoAttachCalled = true
+		return {}
+	})
+	browser.onMethod('Target.detachFromTarget', params => {
+		if (params.sessionId === 'late-tab-session') detached = true
+		return {}
+	})
+	const attachPromise = browser.attachTab('tab-abort', { signal: controller.signal })
+	setTimeout(() => controller.abort(new Error('Cancelled')), 10)
+	await t.assert.rejects(attachPromise, { message: 'Cancelled' })
+	await new Promise(r => setTimeout(r, 50))
 	t.assert.equal(setAutoAttachCalled, false)
 	t.assert.ok(detached)
+	t.assert.deepEqual(errors, [])
 })
 
 test('connect and disconnect lifecycle with mock WebSocket', async t => {

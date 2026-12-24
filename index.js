@@ -105,7 +105,6 @@ class Chrome extends RpcEngine {
 			let aborted = false
 			let attachingPage = false
 			const controller = new AbortController()
-			const callOpts = { timeout: 0, signal: controller.signal }
 			const detachTab = () => {
 				this.removeEventListener('Target.attachedToTarget', onattached)
 				if (tabSessionId) {
@@ -147,7 +146,7 @@ class Chrome extends RpcEngine {
 				attachingPage = true
 				detachTab()
 				try {
-					const res = await this.call('Target.attachToTarget', { targetId: pageTargetId, flatten: true }, callOpts)
+					const res = await this.call('Target.attachToTarget', { targetId: pageTargetId, flatten: true }, { timeout: 0 })
 					if (aborted) {
 						this.call('Target.detachFromTarget', { sessionId: res.sessionId }).catch(() => {})
 						return
@@ -159,7 +158,7 @@ class Chrome extends RpcEngine {
 			}
 			try {
 				this.addEventListener('Target.attachedToTarget', onattached)
-				const res = await this.call('Target.attachToTarget', { targetId, flatten: true }, callOpts)
+				const res = await this.call('Target.attachToTarget', { targetId, flatten: true }, { timeout: 0 })
 				if (aborted) {
 					this.call('Target.detachFromTarget', { sessionId: res.sessionId }).catch(() => {})
 					return
