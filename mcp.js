@@ -150,8 +150,23 @@ const methods = {
 	},
 	'tools/call': async params => {
 		const name = params?.name
-		const args = params?.arguments || {}
 		try {
+			const tool = tools.find(t => t.name === name)
+			if (!tool) throw new Error(`Unknown tool: ${name}`)
+			const rawArgs = params?.arguments
+			if (rawArgs !== undefined && (!rawArgs || typeof rawArgs !== 'object' || Array.isArray(rawArgs))) {
+				throw new Error(`Arguments for ${name} must be an object`)
+			}
+			const args = rawArgs || {}
+			const validArgs = Object.keys(tool.inputSchema.properties)
+			const unknownArgs = Object.keys(args).filter(k => !validArgs.includes(k))
+			if (unknownArgs.length) {
+				throw new Error(`Unknown argument${unknownArgs.length > 1 ? 's' : ''} for ${name}: ${unknownArgs.join(', ')}. Valid arguments: ${validArgs.join(', ')}`)
+			}
+			const missingArgs = (tool.inputSchema.required || []).filter(k => args[k] === undefined)
+			if (missingArgs.length) {
+				throw new Error(`Missing required argument${missingArgs.length > 1 ? 's' : ''} for ${name}: ${missingArgs.join(', ')}`)
+			}
 			const b = await getBrowser()
 			if (name === 'list_tabs') {
 				const tabs = await b.listTabs({ query: args.query })
@@ -224,7 +239,6 @@ const methods = {
 				const res = await b.call(args.method, args.params || {}, callOpts)
 				return { content: [{ type: 'text', text: JSON.stringify(res ?? null) }] }
 			}
-			throw new Error(`Unknown tool: ${name}`)
 		} catch (err) {
 			return {
 				isError: true,
