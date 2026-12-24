@@ -69,5 +69,25 @@ const { data } = await browser.call('Page.captureScreenshot', {}, { sessionId })
 ## Security
 Because chrome-tab attaches to your live browser and grants raw CDP access, it automatically inherits all of your authenticated sessions, cookies and other local storage along with full code execution privileges. Treat agent browser access like you would shell access. Hallucinations, mistakes and prompt injection are real, you've been warned!
 
+## Releases
+
+- 5.0.0
+	- Drop injected `$/$$` helpers from `eval` (avoids re-declaration collisions with page scripts and libraries)
+	- Upgrade to `rpc-engine` 13: `call(method, params, { sessionId, timeout, signal })` replaces bare `sessionId` arg
+	- Raise default timeout to 30s and add `--timeout` / `CHROME_TIMEOUT` plus per-call/eval `timeout`
+	- Stricter tool argument validation plus attach, reconnect, and error-reporting fixes
+- 4.0.0
+	- Switch `eval` param to `expression` with REPL mode, helpers, and session defaults
+- 3.1.0
+	- Support `browser` and `user-data-dir` options
+- 3.0.0
+	- Remove `list_tabs(all)`
+- 2.1.0
+	- Cross-platform port auto-discovery via `devtools-active-port`
+- 2.0.0
+	- Modernize for Node/CDP and add stdio MCP server
+- 1.0.0
+	- Initial release
+
 ## License
 MIT
