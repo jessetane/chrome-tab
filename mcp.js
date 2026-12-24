@@ -61,7 +61,7 @@ const tools = [
 			properties: {
 				expression: {
 					type: 'string',
-					description: 'JavaScript expression or multi-line statements to evaluate. Trailing expression value is returned. Supports let re-declaration, top-level await and helpers $(sel) and $$(sel).'
+					description: 'JavaScript expression or multi-line statements to evaluate. Trailing expression value is returned. Supports let re-declaration and top-level await.'
 				},
 				wait: {
 					type: 'number',
@@ -119,8 +119,6 @@ const tools = [
 	}
 ]
 
-const helpers = 'const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => Array.from(r.querySelectorAll(s));\n'
-
 const methods = {
 	ping: () => ({}),
 	'tools/list': () => ({ tools }),
@@ -165,7 +163,7 @@ const methods = {
 					await new Promise(r => setTimeout(r, Math.min(Number(args.wait), 30000)))
 				}
 				const res = await b.call('Runtime.evaluate', {
-					expression: helpers + args.expression,
+					expression: args.expression,
 					returnByValue: true,
 					awaitPromise: true,
 					userGesture: true,
