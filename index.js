@@ -102,14 +102,17 @@ class Chrome extends RpcEngine {
 				}
 			}
 			const onattached = async evt => {
-				if (evt.data.targetInfo.type !== 'page') return
-				teardown()
-				const pageTargetId = evt.data.targetInfo.targetId
+				const { targetInfo, sessionId, _sessionId } = evt.data
+				if (targetInfo.type !== 'page' || targetInfo.subtype) return
+				const pageTargetId = targetInfo.targetId
 				if (pageTargetId === targetId) {
+					teardown()
 					resolve.done = true
-					this.sessions.set(targetId, evt.data.sessionId)
-					return resolve(evt.data.sessionId)
+					this.sessions.set(targetId, sessionId)
+					return resolve(sessionId)
 				}
+				if (!tabSessionId || _sessionId !== tabSessionId) return
+				teardown()
 				try {
 					const res = await this.call('Target.attachToTarget', { targetId: pageTargetId, flatten: true })
 					this.sessions.set(targetId, res.sessionId)

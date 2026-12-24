@@ -135,6 +135,63 @@ test('attachTab attaches directly when target is already a page', async t => {
 	t.assert.equal(sessionId, 'page-session-direct')
 })
 
+test('attachTab skips prerender pages and attaches to the real page', async t => {
+	const browser = createMockBrowser({ timeout: 500 })
+	browser.onMethod('Target.attachToTarget', params => {
+		if (params.targetId === 'tab-1') return { sessionId: 'tab-session-1' }
+		if (params.targetId === 'page-prerender') throw new Error('Should not attach to prerender')
+		if (params.targetId === 'page-real') return { sessionId: 'page-session-real' }
+	})
+	browser.onMethod('Target.setAutoAttach', (params, sessionId) => {
+		setTimeout(() => {
+			browser.emitEvent('Target.attachedToTarget', {
+				targetInfo: { targetId: 'page-prerender', type: 'page', subtype: 'prerender' }
+			}, sessionId)
+			browser.emitEvent('Target.attachedToTarget', {
+				targetInfo: { targetId: 'page-real', type: 'page' }
+			}, sessionId)
+		})
+		return {}
+	})
+	browser.onMethod('Target.detachFromTarget', () => ({}))
+	const sessionId = await browser.attachTab('tab-1')
+	t.assert.equal(sessionId, 'page-session-real')
+})
+
+test('attachTab scopes attachedToTarget events to its own tab session', async t => {
+	const browser = createMockBrowser({ timeout: 500 })
+	browser.onMethod('Target.attachToTarget', params => {
+		if (params.targetId === 'tab-a') return { sessionId: 'tab-session-a' }
+		if (params.targetId === 'tab-b') return { sessionId: 'tab-session-b' }
+		if (params.targetId === 'page-a') return { sessionId: 'page-session-a' }
+		if (params.targetId === 'page-b') return { sessionId: 'page-session-b' }
+	})
+	browser.onMethod('Target.setAutoAttach', (params, sessionId) => {
+		if (sessionId === 'tab-session-b') {
+			setTimeout(() => {
+				browser.emitEvent('Target.attachedToTarget', {
+					targetInfo: { targetId: 'page-b', type: 'page' }
+				}, 'tab-session-b')
+			}, 5)
+		}
+		if (sessionId === 'tab-session-a') {
+			setTimeout(() => {
+				browser.emitEvent('Target.attachedToTarget', {
+					targetInfo: { targetId: 'page-a', type: 'page' }
+				}, 'tab-session-a')
+			}, 25)
+		}
+		return {}
+	})
+	browser.onMethod('Target.detachFromTarget', () => ({}))
+	const [sessionA, sessionB] = await Promise.all([
+		browser.attachTab('tab-a'),
+		browser.attachTab('tab-b')
+	])
+	t.assert.equal(sessionA, 'page-session-a')
+	t.assert.equal(sessionB, 'page-session-b')
+})
+
 test('attachTab times out if attachedToTarget event is not received', async t => {
 	const browser = createMockBrowser({ timeout: 50 })
 	let detached = false
