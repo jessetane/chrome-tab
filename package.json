@@ -7,6 +7,10 @@
 	"bin": {
 		"chrome-tab": "./mcp.js"
 	},
+	"files": [
+		"index.js",
+		"mcp.js"
+	],
 	"scripts": {
 		"test": "node --test test.js"
 	},
