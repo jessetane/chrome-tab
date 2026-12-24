@@ -215,12 +215,12 @@ test('attachTab times out if attachedToTarget event is not received', async t =>
 	t.assert.ok(detached)
 })
 
-test('session ID routing in _send and handleRequest', async t => {
+test('session ID routing in _send and _handleRequest', async t => {
 	const browser = createMockBrowser()
 	browser.onMethod('Runtime.evaluate', (params, sessionId) => {
 		return { value: `session was ${sessionId}` }
 	})
-	const res = await browser.call('Runtime.evaluate', { expression: '1+1' }, 'page-session-xyz')
+	const res = await browser.call('Runtime.evaluate', { expression: '1+1' }, { sessionId: 'page-session-xyz' })
 	t.assert.equal(browser.sent[0].sessionId, 'page-session-xyz')
 	t.assert.equal(res.value, 'session was page-session-xyz')
 	let eventPayload
@@ -231,6 +231,32 @@ test('session ID routing in _send and handleRequest', async t => {
 	await new Promise(r => setTimeout(r, 10))
 	t.assert.equal(eventPayload._sessionId, 'page-session-xyz')
 	t.assert.equal(eventPayload.timestamp, 12345)
+})
+
+test('attachTab honors opts.signal and detaches late attach responses', async t => {
+	const browser = createMockBrowser({ timeout: 500 })
+	let setAutoAttachCalled = false
+	let detached = false
+	const controller = new AbortController()
+	browser.deserialize = null
+	browser.serialize = null
+	browser.send = message => {
+		if (message.method === 'Target.attachToTarget') {
+			setTimeout(() => {
+				browser.receive({ id: message.id, result: { sessionId: 'late-tab-session' } })
+				controller.abort(new Error('Cancelled'))
+			}, 10)
+		} else if (message.method === 'Target.setAutoAttach') {
+			setAutoAttachCalled = true
+		} else if (message.method === 'Target.detachFromTarget' && message.params.sessionId === 'late-tab-session') {
+			detached = true
+			browser.receive({ id: message.id, result: {} })
+		}
+	}
+	await t.assert.rejects(browser.attachTab('tab-abort', { signal: controller.signal }), { message: 'Cancelled' })
+	await new Promise(r => setTimeout(r, 20))
+	t.assert.equal(setAutoAttachCalled, false)
+	t.assert.ok(detached)
 })
 
 test('connect and disconnect lifecycle with mock WebSocket', async t => {

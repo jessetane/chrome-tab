@@ -28,13 +28,13 @@ const sessionId = await browser.attachTab(targetId)
 const { result } = await browser.call('Runtime.evaluate', {
 	expression: 'document.title',
 	returnByValue: true
-}, sessionId)
+}, { sessionId })
 
 // Navigate that tab session
-await browser.call('Page.navigate', { url: 'https://github.com' }, sessionId)
+await browser.call('Page.navigate', { url: 'https://github.com' }, { sessionId })
 
 // Capture screenshot
-const { data } = await browser.call('Page.captureScreenshot', {}, sessionId)
+const { data } = await browser.call('Page.captureScreenshot', {}, { sessionId })
 ```
 
 ## MCP

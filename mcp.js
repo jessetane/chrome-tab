@@ -168,7 +168,7 @@ const methods = {
 					awaitPromise: true,
 					userGesture: true,
 					replMode: true
-				}, sessionId)
+				}, { sessionId })
 				if (res?.exceptionDetails) {
 					const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text
 					throw new Error(desc)
@@ -190,7 +190,7 @@ const methods = {
 				const cdpParams = {}
 				if (args.format) cdpParams.format = args.format
 				if (args.quality !== undefined) cdpParams.quality = args.quality
-				const res = await b.call('Page.captureScreenshot', cdpParams, sessionId)
+				const res = await b.call('Page.captureScreenshot', cdpParams, { sessionId })
 				const mimeType = args.format === 'jpeg' ? 'image/jpeg' : (args.format === 'webp' ? 'image/webp' : 'image/png')
 				return {
 					content: [{ type: 'image', data: res.data, mimeType }]
@@ -198,7 +198,9 @@ const methods = {
 			} else if (name === 'call') {
 				const isBrowserMethod = args.method?.startsWith('Browser.') || args.method?.startsWith('Target.')
 				const sessionId = args.sessionId !== undefined ? args.sessionId : (!isBrowserMethod ? currentSessionId : undefined)
-				const res = await b.call(args.method, args.params || {}, sessionId)
+				const callOpts = {}
+				if (sessionId !== undefined) callOpts.sessionId = sessionId
+				const res = await b.call(args.method, args.params || {}, callOpts)
 				return { content: [{ type: 'text', text: JSON.stringify(res ?? null) }] }
 			}
 			throw new Error(`Unknown tool: ${name}`)
@@ -213,13 +215,10 @@ const methods = {
 
 const mcp = new RpcEngine({
 	methods,
-	objectMode: true,
+	envelope: { jsonrpc: '2.0' },
 	send: msg => process.stdout.write(msg + '\n'),
 	deserialize: JSON.parse,
-	serialize: msg => {
-		msg.jsonrpc = '2.0'
-		return JSON.stringify(msg)
-	}
+	serialize: JSON.stringify
 })
 
 let browser, currentSessionId;

@@ -12,7 +12,6 @@ class Chrome extends RpcEngine {
 		this.timeout = opts.timeout || 10000
 		this.serialize = JSON.stringify
 		this.deserialize = JSON.parse
-		this.objectMode = true
 		this.ws = null
 		this.sessions = new Map()
 		this.addEventListener('Target.detachedFromTarget', evt => {
@@ -86,73 +85,108 @@ class Chrome extends RpcEngine {
 		return tabs.filter(t => t.embedderData?.tabActive)
 	}
 
-	attachTab (targetId) {
+	attachTab (targetId, opts = {}) {
 		if (this.sessions.has(targetId)) return Promise.resolve(this.sessions.get(targetId))
+		const timeout = opts.timeout === undefined ? this.timeout : opts.timeout
+		if (!Number.isInteger(timeout) || timeout < 0) {
+			return Promise.reject(new TypeError('timeout must be a non-negative integer'))
+		}
+		const signal = opts.signal
+		if (signal !== undefined && (typeof signal?.addEventListener !== 'function' || typeof signal?.removeEventListener !== 'function')) {
+			return Promise.reject(new TypeError('signal must be an AbortSignal'))
+		}
+		if (signal?.aborted) return Promise.reject(signal.reason)
 		return new Promise(async (resolve, reject) => {
 			let tabSessionId
-			const timeout = setTimeout(() => {
-				teardown()
-				reject(new Error('Timed out'))
-			}, this.timeout)
-			timeout.unref?.()
-			const teardown = () => {
-				clearTimeout(timeout)
+			let settled = false
+			let aborted = false
+			let attachingPage = false
+			const controller = new AbortController()
+			const callOpts = { timeout: 0, signal: controller.signal }
+			const detachTab = () => {
 				this.removeEventListener('Target.attachedToTarget', onattached)
 				if (tabSessionId) {
-					this.call('Target.detachFromTarget', { sessionId: tabSessionId }).catch(e => {})
+					const sid = tabSessionId
+					tabSessionId = undefined
+					this.call('Target.detachFromTarget', { sessionId: sid }).catch(() => {})
 				}
 			}
+			const teardown = () => {
+				clearTimeout(timer)
+				signal?.removeEventListener('abort', onAbort)
+				detachTab()
+			}
+			const fail = err => {
+				if (settled) return
+				settled = true
+				aborted = true
+				controller.abort(err)
+				teardown()
+				reject(err)
+			}
+			const succeed = sessionId => {
+				if (settled) return
+				settled = true
+				teardown()
+				this.sessions.set(targetId, sessionId)
+				resolve(sessionId)
+			}
+			const onAbort = () => fail(signal.reason)
+			const timer = timeout ? setTimeout(() => fail(new Error('Timed out')), timeout) : null
+			timer?.unref?.()
+			signal?.addEventListener('abort', onAbort, { once: true })
 			const onattached = async evt => {
 				const { targetInfo, sessionId, _sessionId } = evt.data
 				if (targetInfo.type !== 'page' || targetInfo.subtype) return
 				const pageTargetId = targetInfo.targetId
-				if (pageTargetId === targetId) {
-					teardown()
-					resolve.done = true
-					this.sessions.set(targetId, sessionId)
-					return resolve(sessionId)
-				}
+				if (pageTargetId === targetId) return succeed(sessionId)
 				if (!tabSessionId || _sessionId !== tabSessionId) return
-				teardown()
+				attachingPage = true
+				detachTab()
 				try {
-					const res = await this.call('Target.attachToTarget', { targetId: pageTargetId, flatten: true })
-					this.sessions.set(targetId, res.sessionId)
-					resolve(res.sessionId)
+					const res = await this.call('Target.attachToTarget', { targetId: pageTargetId, flatten: true }, callOpts)
+					if (aborted) {
+						this.call('Target.detachFromTarget', { sessionId: res.sessionId }).catch(() => {})
+						return
+					}
+					succeed(res.sessionId)
 				} catch (err) {
-					reject(err)
+					fail(err)
 				}
 			}
 			try {
 				this.addEventListener('Target.attachedToTarget', onattached)
-				const res = await this.call('Target.attachToTarget', { targetId, flatten: true })
-				if (resolve.done) return
+				const res = await this.call('Target.attachToTarget', { targetId, flatten: true }, callOpts)
+				if (aborted) {
+					this.call('Target.detachFromTarget', { sessionId: res.sessionId }).catch(() => {})
+					return
+				}
+				if (settled) return
 				tabSessionId = res.sessionId
 				await this.call('Target.setAutoAttach', {
 					autoAttach: true,
 					waitForDebuggerOnStart: false,
 					filter: [{ type: 'page' }],
 					flatten: true
-				}, tabSessionId)
+				}, { sessionId: tabSessionId, timeout: 0, signal: controller.signal })
 			} catch (err) {
-				teardown()
-				reject(err)
+				if (!attachingPage) fail(err)
 			}
 		})
 	}
 
-	_send (message, params) {
-		if (params?.length > 1) {
-			message.sessionId = params[1]
+	_send (message, opts) {
+		if (opts?.sessionId) {
+			message.sessionId = opts.sessionId
 		}
-		return super._send(message)
+		return super._send(message, opts)
 	}
 
-	async handleRequest (name, message) {
+	async _handleRequest (name, message, send) {
 		if (message.sessionId) {
-			if (!message.params) message.params = {}
-			message.params._sessionId = message.sessionId
+			message = { ...message, params: { ...message.params, _sessionId: message.sessionId } }
 		}
-		return super.handleRequest(name, message)
+		return super._handleRequest(name, message, send)
 	}
 }
 

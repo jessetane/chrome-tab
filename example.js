@@ -16,6 +16,6 @@ const sessionId = await browser.attachTab(tab.targetId)
 const res = await browser.call('Runtime.evaluate', {
 	expression: 'document.title',
 	returnByValue: true
-}, sessionId)
+}, { sessionId })
 
 console.log('Page title via eval:', res.result?.value)
