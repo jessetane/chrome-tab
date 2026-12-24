@@ -13,16 +13,26 @@ const { values: args } = parseArgs({
 		host: { type: 'string', short: 'h' },
 		path: { type: 'string' },
 		browser: { type: 'string', short: 'b' },
-		'user-data-dir': { type: 'string' }
+		'user-data-dir': { type: 'string' },
+		timeout: { type: 'string' }
 	},
 	strict: false
 })
+
+function parseTimeout (raw, label) {
+	if (raw === undefined) return undefined
+	if (!/^\d+$/.test(raw)) {
+		throw new Error(`${label} must be a non-negative integer`)
+	}
+	return Number(raw)
+}
 
 const port = args.port ? parseInt(args.port, 10) : (process.env.CHROME_PORT ? parseInt(process.env.CHROME_PORT, 10) : null)
 const host = args.host || process.env.CHROME_HOST || '127.0.0.1'
 const path = args.path || process.env.CHROME_PATH || ''
 const browserName = args.browser || process.env.CHROME_BROWSER || ''
 const userDataDir = args['user-data-dir'] || process.env.CHROME_USER_DATA_DIR || ''
+const timeout = args.timeout !== undefined ? parseTimeout(args.timeout, '--timeout') : parseTimeout(process.env.CHROME_TIMEOUT, 'CHROME_TIMEOUT')
 
 const tools = [
 	{
@@ -70,6 +80,10 @@ const tools = [
 				sessionId: {
 					type: 'string',
 					description: 'Defaults to the most recently attached tab; omit unless targeting a specific background session'
+				},
+				timeout: {
+					type: 'number',
+					description: 'Optional timeout in ms (default: server timeout; 0 disables)'
 				}
 			},
 			required: ['expression']
@@ -112,6 +126,10 @@ const tools = [
 				sessionId: {
 					type: 'string',
 					description: 'Defaults to the most recently attached tab for page methods; omit for browser methods'
+				},
+				timeout: {
+					type: 'number',
+					description: 'Optional timeout in ms (default: server timeout; 0 disables)'
 				}
 			},
 			required: ['method']
@@ -162,13 +180,15 @@ const methods = {
 				if (args.wait > 0) {
 					await new Promise(r => setTimeout(r, Math.min(Number(args.wait), 30000)))
 				}
+				const callOpts = { sessionId }
+				if (args.timeout !== undefined) callOpts.timeout = args.timeout
 				const res = await b.call('Runtime.evaluate', {
 					expression: args.expression,
 					returnByValue: true,
 					awaitPromise: true,
 					userGesture: true,
 					replMode: true
-				}, { sessionId })
+				}, callOpts)
 				if (res?.exceptionDetails) {
 					const desc = res.exceptionDetails.exception?.description || res.exceptionDetails.text
 					throw new Error(desc)
@@ -200,6 +220,7 @@ const methods = {
 				const sessionId = args.sessionId !== undefined ? args.sessionId : (!isBrowserMethod ? currentSessionId : undefined)
 				const callOpts = {}
 				if (sessionId !== undefined) callOpts.sessionId = sessionId
+				if (args.timeout !== undefined) callOpts.timeout = args.timeout
 				const res = await b.call(args.method, args.params || {}, callOpts)
 				return { content: [{ type: 'text', text: JSON.stringify(res ?? null) }] }
 			}
@@ -225,7 +246,7 @@ let browser, currentSessionId;
 
 async function getBrowser () {
 	if (browser?.connected) return browser
-	browser = new Chrome({ host, port, path, browser: browserName, userDataDir })
+	browser = new Chrome({ host, port, path, browser: browserName, userDataDir, timeout })
 	await browser.connect()
 	return browser
 }

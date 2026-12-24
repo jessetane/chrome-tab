@@ -233,6 +233,14 @@ test('session ID routing in _send and _handleRequest', async t => {
 	t.assert.equal(eventPayload.timestamp, 12345)
 })
 
+test('timeout defaults to 30000, allows 0, and rejects invalid values', t => {
+	t.assert.equal(new Chrome().timeout, 30000)
+	t.assert.equal(new Chrome({ timeout: 0 }).timeout, 0)
+	for (const bad of [-1, 1.5, NaN, '100', null]) {
+		t.assert.throws(() => new Chrome({ timeout: bad }), TypeError)
+	}
+})
+
 test('attachTab honors opts.signal and detaches late attach responses', async t => {
 	const browser = createMockBrowser({ timeout: 500 })
 	let setAutoAttachCalled = false

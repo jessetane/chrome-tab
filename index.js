@@ -9,7 +9,10 @@ class Chrome extends RpcEngine {
 		this.path = opts.path || ''
 		this.browser = opts.browser || null
 		this.userDataDir = opts.userDataDir || null
-		this.timeout = opts.timeout || 10000
+		this.timeout = opts.timeout === undefined ? 30000 : opts.timeout
+		if (!Number.isInteger(this.timeout) || this.timeout < 0) {
+			throw new TypeError('timeout must be a non-negative integer')
+		}
 		this.serialize = JSON.stringify
 		this.deserialize = JSON.parse
 		this.ws = null

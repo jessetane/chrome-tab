@@ -57,13 +57,14 @@ const { data } = await browser.call('Page.captureScreenshot', {}, { sessionId })
 - `--port`, `-p` or `CHROME_PORT`: Connect directly to an explicit port (overrides --user-data-dir and --browser).
 - `--host`, `-h` or `CHROME_HOST`: Host to connect to (default: 127.0.0.1).
 - `--path` or `CHROME_PATH`: Custom WebSocket path.
+- `--timeout` or `CHROME_TIMEOUT`: RPC timeout in ms (default: 30000; 0 disables).
 
 ### Tools
 - `list_tabs({ query? })` - Lists active tabs (one per window); pass `query` to search all including background tabs.
 - `attach_tab({ targetId?, url? })` - Attaches to a tab by `targetId`, or pass `url` to open and attach. Sets it as default target.
-- `eval({ expression, wait?, sessionId? })` - Evaluates JavaScript in REPL mode and returns the trailing expression value.
+- `eval({ expression, wait?, sessionId?, timeout? })` - Evaluates JavaScript in REPL mode and returns the trailing expression value.
 - `screenshot({ format?, quality?, sessionId? })` - Captures a screenshot of the tab.
-- `call({ method, params?, sessionId? })` - Universal CDP passthrough for raw commands.
+- `call({ method, params?, sessionId?, timeout? })` - Universal CDP passthrough for raw commands.
 
 ## Security
 Because chrome-tab attaches to your live browser and grants raw CDP access, it automatically inherits all of your authenticated sessions, cookies and other local storage along with full code execution privileges. Treat agent browser access like you would shell access. Hallucinations, mistakes and prompt injection are real, you've been warned!
