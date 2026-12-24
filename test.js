@@ -1,4 +1,8 @@
 import test from 'node:test'
+import http from 'node:http'
+import crypto from 'node:crypto'
+import { spawn, spawnSync } from 'node:child_process'
+import readline from 'node:readline'
 import Chrome from './index.js'
 
 function createMockBrowser (opts = {}) {
@@ -326,4 +330,224 @@ test('connect rejects with descriptive error when WebSocket error has empty mess
 	} finally {
 		globalThis.WebSocket = originalWs
 	}
+})
+
+function encodeWsText (str) {
+	const buf = Buffer.from(str)
+	if (buf.length < 126) return Buffer.concat([Buffer.from([0x81, buf.length]), buf])
+	const hdr = Buffer.alloc(4)
+	hdr[0] = 0x81
+	hdr[1] = 126
+	hdr.writeUInt16BE(buf.length, 2)
+	return Buffer.concat([hdr, buf])
+}
+
+async function createMockCdpServer (handler) {
+	const sockets = []
+	const state = { connections: 0 }
+	const server = http.createServer()
+	server.on('upgrade', (req, socket) => {
+		state.connections++
+		sockets.push(socket)
+		const accept = crypto.createHash('sha1').update(req.headers['sec-websocket-key'] + '258EAFA5-E914-47DA-95CA-C5AB0DC85B11').digest('base64')
+		socket.write('HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: ' + accept + '\r\n\r\n')
+		let buf = Buffer.alloc(0)
+		socket.on('data', chunk => {
+			buf = Buffer.concat([buf, chunk])
+			while (buf.length >= 2) {
+				const opcode = buf[0] & 0x0f
+				const lenByte = buf[1] & 0x7f
+				let off = 2
+				let len = lenByte
+				if (lenByte === 126) {
+					if (buf.length < 4) return
+					len = buf.readUInt16BE(2)
+					off = 4
+				}
+				if (buf.length < off + 4 + len) return
+				const mask = buf.subarray(off, off + 4)
+				const data = Buffer.from(buf.subarray(off + 4, off + 4 + len))
+				for (let i = 0; i < data.length; i++) data[i] ^= mask[i & 3]
+				buf = buf.subarray(off + 4 + len)
+				if (opcode === 8) return socket.end()
+				const msg = JSON.parse(data.toString('utf8'))
+				Promise.resolve().then(async () => {
+					try {
+						const res = await handler(msg, socket)
+						if (res !== undefined && !socket.destroyed) {
+							socket.write(encodeWsText(JSON.stringify({ id: msg.id, result: res })))
+						}
+					} catch (err) {
+						if (!socket.destroyed) {
+							socket.write(encodeWsText(JSON.stringify({ id: msg.id, error: { message: err.message, code: -32000 } })))
+						}
+					}
+				})
+			}
+		})
+	})
+	await new Promise(r => server.listen(0, '127.0.0.1', r))
+	return {
+		port: server.address().port,
+		get connections () {
+			return state.connections
+		},
+		sendEvent (method, params, sessionId) {
+			const socket = sockets.at(-1)
+			const msg = { method, params: params || {} }
+			if (sessionId) msg.sessionId = sessionId
+			socket.write(encodeWsText(JSON.stringify(msg)))
+		},
+		closeLast () {
+			sockets.at(-1)?.destroy()
+		},
+		async close () {
+			for (const s of sockets) s.destroy()
+			await new Promise(r => server.close(r))
+		}
+	}
+}
+
+function spawnMcp (args = [], env = {}) {
+	const child = spawn('node', ['mcp.js', ...args], {
+		env: { ...process.env, ...env },
+		stdio: ['pipe', 'pipe', 'pipe']
+	})
+	let nextId = 0
+	const pending = new Map()
+	readline.createInterface({ input: child.stdout }).on('line', line => {
+		const msg = JSON.parse(line)
+		const resolve = pending.get(msg.id)
+		if (resolve) {
+			pending.delete(msg.id)
+			resolve(msg)
+		}
+	})
+	return {
+		request (method, params) {
+			const id = ++nextId
+			return new Promise(resolve => {
+				pending.set(id, resolve)
+				child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n')
+			})
+		},
+		async close () {
+			child.stdin.end()
+			if (child.exitCode === null) {
+				await new Promise(r => child.once('exit', r))
+			}
+		}
+	}
+}
+
+test('mcp rejects invalid --timeout and CHROME_TIMEOUT values', t => {
+	const cases = [
+		[['--timeout', '30s'], {}],
+		[['--timeout', '-1'], {}],
+		[['--timeout', '1.5'], {}],
+		[['--timeout', ''], { CHROME_TIMEOUT: '5000' }],
+		[[], { CHROME_TIMEOUT: 'abc' }]
+	]
+	for (const [args, env] of cases) {
+		const res = spawnSync('node', ['mcp.js', ...args], {
+			env: { ...process.env, ...env },
+			input: '',
+			encoding: 'utf8'
+		})
+		t.assert.notEqual(res.status, 0)
+		t.assert.match(res.stderr, /must be a non-negative integer/)
+	}
+})
+
+test('mcp validates tool arguments and exposes expected schemas', async t => {
+	const mcp = spawnMcp(['--port', '1'])
+	t.after(() => mcp.close())
+	const list = await mcp.request('tools/list')
+	t.assert.equal(list.jsonrpc, '2.0')
+	t.assert.deepEqual(
+		list.result.tools.filter(tool => tool.inputSchema.properties.timeout).map(tool => tool.name),
+		['eval', 'call']
+	)
+	const cases = [
+		[{ name: 'bogus' }, 'Error: Unknown tool: bogus'],
+		[{ name: 'list_tabs', arguments: null }, 'Error: Arguments for list_tabs must be an object'],
+		[{ name: 'eval', arguments: 'foo' }, 'Error: Arguments for eval must be an object'],
+		[{ name: 'eval', arguments: [] }, 'Error: Arguments for eval must be an object'],
+		[{ name: 'list_tabs', arguments: 123 }, 'Error: Arguments for list_tabs must be an object'],
+		[{ name: 'eval', arguments: {} }, 'Error: Missing required argument for eval: expression'],
+		[{ name: 'call', arguments: {} }, 'Error: Missing required argument for call: method'],
+		[{ name: 'eval', arguments: { targetId: 'x' } }, 'Error: Unknown argument for eval: targetId. Valid arguments: expression, wait, sessionId, timeout']
+	]
+	for (const [params, expected] of cases) {
+		const res = await mcp.request('tools/call', params)
+		t.assert.equal(res.jsonrpc, '2.0')
+		t.assert.equal(res.result.isError, true)
+		t.assert.equal(res.result.content[0].text, expected)
+	}
+})
+
+test('mcp dedupes connects, drops helpers, honors per-call timeout, and clears stale session', async t => {
+	const expressions = []
+	const server = await createMockCdpServer((msg, socket) => {
+		if (msg.method === 'Target.getTargets') {
+			return { targetInfos: [{ targetId: 'tab-1', title: 'Test', url: 'https://example.com', embedderData: { tabActive: true } }] }
+		}
+		if (msg.method === 'Target.attachToTarget') {
+			return { sessionId: msg.params.targetId === 'tab-1' ? 'tab-session-1' : 'page-session-1' }
+		}
+		if (msg.method === 'Target.setAutoAttach') {
+			setTimeout(() => {
+				if (!socket.destroyed) {
+					socket.write(encodeWsText(JSON.stringify({
+						method: 'Target.attachedToTarget',
+						sessionId: 'tab-session-1',
+						params: { targetInfo: { targetId: 'page-1', type: 'page' } }
+					})))
+				}
+			}, 5)
+			return {}
+		}
+		if (msg.method === 'Target.detachFromTarget') return {}
+		if (msg.method === 'Runtime.evaluate') {
+			expressions.push(msg.params.expression)
+			if (msg.params.expression === 'slow') return undefined
+			return { result: { type: 'string', value: 'ok' } }
+		}
+		if (msg.method === 'Page.reload') return undefined
+	})
+	const mcp = spawnMcp(['--port', String(server.port), '--timeout', '0'])
+	t.after(async () => {
+		await mcp.close()
+		await server.close()
+	})
+	const [r1, r2] = await Promise.all([
+		mcp.request('tools/call', { name: 'list_tabs' }),
+		mcp.request('tools/call', { name: 'list_tabs' })
+	])
+	t.assert.equal(server.connections, 1)
+	t.assert.equal(r1.result.isError, undefined)
+	t.assert.equal(r2.result.isError, undefined)
+	const attach1 = await mcp.request('tools/call', { name: 'attach_tab', arguments: { targetId: 'tab-1' } })
+	t.assert.deepEqual(JSON.parse(attach1.result.content[0].text), { sessionId: 'page-session-1' })
+	const evalOk = await mcp.request('tools/call', { name: 'eval', arguments: { expression: '$("a")' } })
+	t.assert.equal(evalOk.result.content[0].text, 'ok')
+	t.assert.equal(expressions[0], '$("a")')
+	const evalTimeout = await mcp.request('tools/call', { name: 'eval', arguments: { expression: 'slow', timeout: 25 } })
+	t.assert.equal(evalTimeout.result.isError, true)
+	t.assert.match(evalTimeout.result.content[0].text, /timed out/)
+	const callTimeout = await mcp.request('tools/call', { name: 'call', arguments: { method: 'Page.reload', timeout: 25 } })
+	t.assert.equal(callTimeout.result.isError, true)
+	t.assert.match(callTimeout.result.content[0].text, /timed out/)
+	server.sendEvent('Target.detachedFromTarget', { sessionId: 'page-session-1' })
+	await new Promise(r => setTimeout(r, 20))
+	const afterDetach = await mcp.request('tools/call', { name: 'eval', arguments: { expression: '1' } })
+	t.assert.equal(afterDetach.result.isError, true)
+	t.assert.match(afterDetach.result.content[0].text, /No tab session available/)
+	await mcp.request('tools/call', { name: 'attach_tab', arguments: { targetId: 'tab-1' } })
+	server.closeLast()
+	await new Promise(r => setTimeout(r, 20))
+	const afterReconnect = await mcp.request('tools/call', { name: 'eval', arguments: { expression: '1' } })
+	t.assert.equal(server.connections, 2)
+	t.assert.equal(afterReconnect.result.isError, true)
+	t.assert.match(afterReconnect.result.content[0].text, /No tab session available/)
 })
