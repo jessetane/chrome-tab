@@ -50,11 +50,12 @@ class Chrome extends RpcEngine {
 		if (this.path && !this.path.startsWith('/')) {
 			this.path = `/${this.path}`
 		}
+		const url = `ws://${this.host}:${this.port}${this.path}`
 		return new Promise((resolve, reject) => {
-			const ws = this.ws = new WebSocket(`ws://${this.host}:${this.port}${this.path}`)
+			const ws = this.ws = new WebSocket(url)
 			this.send = ws.send.bind(ws)
 			ws.onopen = resolve
-			ws.onerror = evt => reject(evt?.error || new Error('WebSocket connection failed'))
+			ws.onerror = evt => reject(evt?.error?.message ? evt.error : new Error(`WebSocket connection failed (${url})`))
 			ws.onmessage = evt => this.receive(evt.data)
 			ws.onclose = () => {
 				if (ws !== this.ws) return

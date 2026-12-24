@@ -264,3 +264,32 @@ test('connect and disconnect lifecycle with mock WebSocket', async t => {
 		globalThis.WebSocket = originalWs
 	}
 })
+
+test('connect rejects with descriptive error when WebSocket error has empty message', async t => {
+	const originalWs = globalThis.WebSocket
+	class FailingWebSocket extends EventTarget {
+		static OPEN = 1
+		constructor () {
+			super()
+			setTimeout(() => {
+				this.onerror?.({ error: new TypeError('') })
+			})
+		}
+		send () {}
+		close () {}
+	}
+	globalThis.WebSocket = FailingWebSocket
+	try {
+		const browser = new Chrome({ port: 9222 })
+		let error
+		try {
+			await browser.connect()
+		} catch (err) {
+			error = err
+		}
+		t.assert.ok(error)
+		t.assert.equal(error.message, 'WebSocket connection failed (ws://127.0.0.1:9222)')
+	} finally {
+		globalThis.WebSocket = originalWs
+	}
+})
