@@ -242,13 +242,29 @@ const mcp = new RpcEngine({
 	serialize: JSON.stringify
 })
 
-let browser, currentSessionId;
+let browser, currentSessionId, connecting
 
 async function getBrowser () {
 	if (browser?.connected) return browser
-	browser = new Chrome({ host, port, path, browser: browserName, userDataDir, timeout })
-	await browser.connect()
-	return browser
+	if (connecting) return connecting
+	connecting = (async () => {
+		try {
+			browser?.disconnect()
+			currentSessionId = undefined
+			const next = new Chrome({ host, port, path, browser: browserName, userDataDir, timeout })
+			next.addEventListener('Target.detachedFromTarget', evt => {
+				if (browser === next && evt.data?.sessionId === currentSessionId) {
+					currentSessionId = undefined
+				}
+			})
+			await next.connect()
+			browser = next
+			return next
+		} finally {
+			connecting = undefined
+		}
+	})()
+	return connecting
 }
 
 function shutdown () {
