@@ -71,7 +71,7 @@ const tools = [
 			properties: {
 				expression: {
 					type: 'string',
-					description: 'JavaScript expression or multi-line statements to evaluate. Trailing expression value is returned. Supports let re-declaration and top-level await.'
+					description: 'JavaScript expression or multi-line statements to evaluate. Trailing expression value is returned. Supports let re-declaration and top-level await. Un-awaited Promises return {}.'
 				},
 				wait: {
 					type: 'number',
@@ -200,7 +200,6 @@ const methods = {
 				const res = await b.call('Runtime.evaluate', {
 					expression: args.expression,
 					returnByValue: true,
-					awaitPromise: true,
 					userGesture: true,
 					replMode: true
 				}, callOpts)
