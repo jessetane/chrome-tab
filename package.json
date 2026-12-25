@@ -5,7 +5,7 @@
 	"type": "module",
 	"main": "./index.js",
 	"bin": {
-		"chrome-tab": "./mcp.js"
+		"chrome-tab": "mcp.js"
 	},
 	"files": [
 		"index.js",
@@ -21,7 +21,10 @@
 		"devtools-active-port": "^1.0.0",
 		"rpc-engine": "^13.0.0"
 	},
-	"repository": "https://github.com/jessetane/chrome-tab",
+	"repository": {
+		"type": "git",
+		"url": "git+https://github.com/jessetane/chrome-tab.git"
+	},
 	"author": "jesse.tane@gmail.com",
 	"license": "MIT"
 }
