@@ -2,11 +2,11 @@
 Sugar for Chrome's devtools protocol.
 
 ## Why
-[chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) crashed my machine. The issue appears to worsen with the number of tabs, and I have far too many of those. Raw CDP isn't smooth either as there is currently no straightforward way to get a page session for an active tab, also Chrome's JSON-RPC layer diverged from [spec](https://www.jsonrpc.org/specification) (`sessionId` outside params, demanding numeric message IDs, etc).
+[chrome-devtools-mcp](https://github.com/ChromeDevTools/chrome-devtools-mcp) is great for full debugging and testing, but brings a heavy Puppeteer/DevTools stack and large tool surface area. Browser extensions are often sufficient for everyday usage, but tend to lock you into a single harness/provider, limit low-level access or block arbitrary sites.
 
 ## How
 * Auto-discovers your running Chromium-based browser on macOS, Linux, and Windows. No flags or restarts.
-* Workaround for cleanly finding active tabs / pages / sessionIds.
+* Lists active, searches all, or opens new tabs, attaching to one or multiple while leaving others untouched.
 * stdio based MCP server with just a pinch of sugar, dumb proxy for everything else.
 
 ## Usage
